@@ -16,6 +16,7 @@ import {
   isParsed,
   markParsed,
   getParserVersion,
+  getNeedsReview,
   deletePredicatesForTrial,
 } from "./db.js";
 import type { Trial, Predicate } from "./types.js";
@@ -266,6 +267,24 @@ describe("parsed_trials DAO", () => {
     markParsed("NCT00000001", "v1.0.0", false);
     markParsed("NCT00000001", "v1.1.0", true);
     expect(getParserVersion("NCT00000001")).toBe("v1.1.0");
+  });
+
+  it("cascades delete from trial to parsed_trials", () => {
+    insertTrial(sampleTrial);
+    markParsed("NCT00000001", "v1.0.0", false);
+    expect(isParsed("NCT00000001")).toBe(true);
+    const db = getDb();
+    db.prepare("DELETE FROM trials WHERE nct_id = ?").run("NCT00000001");
+    expect(isParsed("NCT00000001")).toBe(false);
+  });
+
+  it("getNeedsReview reflects the markParsed flag and upserts", () => {
+    insertTrial(sampleTrial);
+    expect(getNeedsReview("NCT00000001")).toBeNull();
+    markParsed("NCT00000001", "v1.0.0", false);
+    expect(getNeedsReview("NCT00000001")).toBe(false);
+    markParsed("NCT00000001", "v1.0.0", true);
+    expect(getNeedsReview("NCT00000001")).toBe(true);
   });
 
   it("deletePredicatesForTrial removes all predicates for a trial", () => {

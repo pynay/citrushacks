@@ -169,6 +169,15 @@ export function isParsed(nct_id: string): boolean {
   return row !== undefined;
 }
 
+export function getNeedsReview(nct_id: string): boolean | null {
+  const db = getDb();
+  const row = db.prepare("SELECT needs_review FROM parsed_trials WHERE nct_id = ?").get(nct_id) as
+    | { needs_review: number }
+    | undefined;
+  if (row === undefined) return null;
+  return row.needs_review === 1;
+}
+
 export function getParserVersion(nct_id: string): string | null {
   const db = getDb();
   const row = db.prepare("SELECT parser_version FROM parsed_trials WHERE nct_id = ?").get(nct_id) as
