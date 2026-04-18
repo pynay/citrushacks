@@ -42,34 +42,54 @@ function normalizeForAudit(s: string): string {
 }
 
 /**
- * Binary-search for the longest prefix of `predicted` (normalized) that
- * appears in `sourceNorm`. Returns the prefix (already normalized) or null
- * if nothing of length >= minLen matches.
+ * Binary-search for the longest prefix or suffix of `predicted` (normalized)
+ * that appears in `sourceNorm`. Returns the longer of the two if both match,
+ * or whichever one matches if only one does. Returns null if nothing of
+ * length >= minLen matches.
  *
+ * Why prefix + suffix: models sometimes prepend a hallucinated preamble to
+ * otherwise-verbatim text; the suffix search recovers the verbatim portion.
  * Why binary search: a linear scan from longest-to-shortest is O(n²) on large
  * texts. A binary search with substring checks gives O(n log n) in the average
  * case.
  */
-function findLongestMatchingPrefix(
+function findLongestMatchingSubstring(
   predicted: string,
   sourceNorm: string,
   minLen: number,
 ): string | null {
   const pred = normalizeForAudit(predicted);
-  let lo = minLen;
-  let hi = pred.length;
-  let best: string | null = null;
-  while (lo <= hi) {
-    const mid = Math.floor((lo + hi) / 2);
-    const cand = pred.slice(0, mid);
-    if (sourceNorm.includes(cand)) {
-      best = cand;
-      lo = mid + 1;
-    } else {
-      hi = mid - 1;
+
+  function longestPrefix(): string | null {
+    let lo = minLen;
+    let hi = pred.length;
+    let best: string | null = null;
+    while (lo <= hi) {
+      const mid = Math.floor((lo + hi) / 2);
+      const cand = pred.slice(0, mid);
+      if (sourceNorm.includes(cand)) { best = cand; lo = mid + 1; }
+      else hi = mid - 1;
     }
+    return best;
   }
-  return best;
+
+  function longestSuffix(): string | null {
+    let lo = minLen;
+    let hi = pred.length;
+    let best: string | null = null;
+    while (lo <= hi) {
+      const mid = Math.floor((lo + hi) / 2);
+      const cand = pred.slice(pred.length - mid);
+      if (sourceNorm.includes(cand)) { best = cand; lo = mid + 1; }
+      else hi = mid - 1;
+    }
+    return best;
+  }
+
+  const prefix = longestPrefix();
+  const suffix = longestSuffix();
+  if (prefix && suffix) return prefix.length >= suffix.length ? prefix : suffix;
+  return prefix ?? suffix;
 }
 
 /**
@@ -180,13 +200,17 @@ async function parallelMap<T, U>(
   items: T[],
   concurrency: number,
   worker: (t: T) => Promise<U>,
-): Promise<U[]> {
-  const results: U[] = new Array(items.length);
+): Promise<Array<U | Error>> {
+  const results: Array<U | Error> = new Array(items.length);
   let i = 0;
   async function next(): Promise<void> {
     while (i < items.length) {
       const idx = i++;
-      results[idx] = await worker(items[idx]);
+      try {
+        results[idx] = await worker(items[idx]);
+      } catch (e) {
+        results[idx] = e instanceof Error ? e : new Error(String(e));
+      }
     }
   }
   await Promise.all(Array.from({ length: Math.min(concurrency, items.length) }, () => next()));
@@ -277,7 +301,7 @@ export async function parseEligibility(nct_id: string): Promise<ParseResult> {
       accepted.push(p);
       continue;
     }
-    const recovered = findLongestMatchingPrefix(p.raw_text, normSource, MIN_AUDIT_LEN);
+    const recovered = findLongestMatchingSubstring(p.raw_text, normSource, MIN_AUDIT_LEN);
     if (recovered) {
       accepted.push({ ...p, raw_text: recovered });
     }
@@ -307,17 +331,21 @@ export async function parseEligibility(nct_id: string): Promise<ParseResult> {
   // -------------------------------------------------------------------------
   // Build final Predicate[] attaching nct_id and ambiguity fields
   // -------------------------------------------------------------------------
-  const predicates: Predicate[] = accepted.map((p, idx) => ({
-    nct_id,
-    type: p.type,
-    polarity: p.polarity,
-    raw_text: p.raw_text,
-    structured_form: p.structured_form,
-    plain_language: p.plain_language,
-    confidence: p.confidence,
-    ambiguity_type: (classifications[idx]?.ambiguity_type ?? null) as AmbiguityType | null,
-    doctor_question: classifications[idx]?.doctor_question ?? null,
-  }));
+  const predicates: Predicate[] = accepted.map((p, idx) => {
+    const c = classifications[idx];
+    const isValid = c !== null && !(c instanceof Error);
+    return {
+      nct_id,
+      type: p.type,
+      polarity: p.polarity,
+      raw_text: p.raw_text,
+      structured_form: p.structured_form,
+      plain_language: p.plain_language,
+      confidence: p.confidence,
+      ambiguity_type: isValid ? c.ambiguity_type : null,
+      doctor_question: isValid ? c.doctor_question : null,
+    };
+  });
 
   // -------------------------------------------------------------------------
   // Persist: delete-then-insert in a single transaction so partial failures
