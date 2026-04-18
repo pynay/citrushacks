@@ -3,12 +3,18 @@ import { fetchRawStudies, transformStudy } from "../src/lib/clinical-trials.js";
 import { insertTrialsBatch, countTrials, getDb } from "../src/lib/db.js";
 import type { Trial } from "../src/lib/types.js";
 
+function readNumFlag(name: string): number | undefined {
+  const eqArg = process.argv.find((a) => a.startsWith(`${name}=`));
+  if (eqArg) return Number(eqArg.split("=")[1]);
+  const idx = process.argv.indexOf(name);
+  if (idx >= 0 && process.argv[idx + 1]) return Number(process.argv[idx + 1]);
+  return undefined;
+}
+
 function parseArgs(): { preview: boolean; limit?: number; pageSize?: number } {
   const preview = process.argv.includes("--preview");
-  const limitArg = process.argv.find((a) => a.startsWith("--limit="));
-  const limit = limitArg ? Number(limitArg.split("=")[1]) : undefined;
-  const pageSizeArg = process.argv.find((a) => a.startsWith("--page-size="));
-  const pageSize = pageSizeArg ? Number(pageSizeArg.split("=")[1]) : undefined;
+  const limit = readNumFlag("--limit");
+  const pageSize = readNumFlag("--page-size");
   return { preview, limit, pageSize };
 }
 
