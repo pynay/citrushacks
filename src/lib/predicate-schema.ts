@@ -92,3 +92,57 @@ export function buildGeminiResponseSchema(): unknown {
     required: ["predicates"],
   };
 }
+
+export const CriticIssueSchema = z.object({
+  type: z.enum(["MISSED_CRITERION", "WRONG_POLARITY", "SCHEMA_MISMATCH", "SHOULD_SPLIT", "DUPLICATE"]),
+  description: z.string(),
+  suggested_fix: z.string(),
+});
+
+export const CriticOutputSchema = z.object({
+  issues: z.array(CriticIssueSchema),
+  should_repair: z.boolean(),
+});
+
+export type CriticIssue = z.infer<typeof CriticIssueSchema>;
+export type CriticOutput = z.infer<typeof CriticOutputSchema>;
+
+export const AmbiguitySchema = z.object({
+  ambiguity_type: z.enum(["NEEDS_LAB_VALUES", "NEEDS_CLINICAL_JUDGMENT", "NEEDS_DEFINITION", "NEEDS_RECENT_IMAGING"]),
+  doctor_question: z.string().min(1),
+});
+
+export type AmbiguityOutput = z.infer<typeof AmbiguitySchema>;
+
+export function buildCriticResponseSchema(): unknown {
+  return {
+    type: "object",
+    properties: {
+      issues: {
+        type: "array",
+        items: {
+          type: "object",
+          properties: {
+            type: { type: "string", enum: ["MISSED_CRITERION", "WRONG_POLARITY", "SCHEMA_MISMATCH", "SHOULD_SPLIT", "DUPLICATE"] },
+            description: { type: "string" },
+            suggested_fix: { type: "string" },
+          },
+          required: ["type", "description", "suggested_fix"],
+        },
+      },
+      should_repair: { type: "boolean" },
+    },
+    required: ["issues", "should_repair"],
+  };
+}
+
+export function buildAmbiguityResponseSchema(): unknown {
+  return {
+    type: "object",
+    properties: {
+      ambiguity_type: { type: "string", enum: ["NEEDS_LAB_VALUES", "NEEDS_CLINICAL_JUDGMENT", "NEEDS_DEFINITION", "NEEDS_RECENT_IMAGING"] },
+      doctor_question: { type: "string" },
+    },
+    required: ["ambiguity_type", "doctor_question"],
+  };
+}

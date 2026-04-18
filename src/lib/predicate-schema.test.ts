@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { ParserOutputSchema, buildGeminiResponseSchema } from "./predicate-schema.js";
+import { ParserOutputSchema, buildGeminiResponseSchema, CriticOutputSchema, AmbiguitySchema, buildCriticResponseSchema, buildAmbiguityResponseSchema } from "./predicate-schema.js";
 
 describe("ParserOutputSchema", () => {
   it("accepts well-formed output with LAB_VALUE (object form)", () => {
@@ -139,5 +139,61 @@ describe("ParserOutputSchema v2", () => {
     });
     expect(r.success).toBe(true);
     if (r.success) expect(r.data.predicates[0].confidence).toBe(1.0);
+  });
+});
+
+describe("CriticOutputSchema", () => {
+  it("accepts well-formed critic output", () => {
+    const r = CriticOutputSchema.safeParse({
+      issues: [
+        { type: "MISSED_CRITERION", description: "age criterion not captured", suggested_fix: "add DEMOGRAPHIC predicate" },
+      ],
+      should_repair: true,
+    });
+    expect(r.success).toBe(true);
+  });
+
+  it("accepts empty issues list with should_repair=false", () => {
+    const r = CriticOutputSchema.safeParse({ issues: [], should_repair: false });
+    expect(r.success).toBe(true);
+  });
+
+  it("rejects unknown issue type", () => {
+    const r = CriticOutputSchema.safeParse({
+      issues: [{ type: "BOGUS", description: "x", suggested_fix: "y" }],
+      should_repair: false,
+    });
+    expect(r.success).toBe(false);
+  });
+});
+
+describe("AmbiguitySchema", () => {
+  it("accepts all four ambiguity types", () => {
+    for (const t of ["NEEDS_LAB_VALUES", "NEEDS_CLINICAL_JUDGMENT", "NEEDS_DEFINITION", "NEEDS_RECENT_IMAGING"]) {
+      expect(AmbiguitySchema.safeParse({ ambiguity_type: t, doctor_question: "What are my labs?" }).success).toBe(true);
+    }
+  });
+
+  it("rejects empty doctor_question", () => {
+    expect(AmbiguitySchema.safeParse({ ambiguity_type: "NEEDS_LAB_VALUES", doctor_question: "" }).success).toBe(false);
+  });
+
+  it("rejects unknown ambiguity_type", () => {
+    expect(AmbiguitySchema.safeParse({ ambiguity_type: "BOGUS", doctor_question: "x" }).success).toBe(false);
+  });
+});
+
+describe("buildCriticResponseSchema", () => {
+  it("produces nested schema with issues array", () => {
+    const s = buildCriticResponseSchema() as { properties: { issues: { type: string } } };
+    expect(s.properties.issues.type).toBe("array");
+  });
+});
+
+describe("buildAmbiguityResponseSchema", () => {
+  it("produces a schema with required fields", () => {
+    const s = buildAmbiguityResponseSchema() as { required: string[] };
+    expect(s.required).toContain("ambiguity_type");
+    expect(s.required).toContain("doctor_question");
   });
 });
