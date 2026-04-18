@@ -117,6 +117,9 @@ describe("predicate DAO", () => {
       raw_text: "Adults with NSCLC",
       structured_form: { condition: "NSCLC" },
       plain_language: "Adults who have NSCLC.",
+      confidence: 1.0,
+      ambiguity_type: null,
+      doctor_question: null,
     };
     const id = insertPredicate(p);
     expect(id).toBeGreaterThan(0);
@@ -134,6 +137,9 @@ describe("predicate DAO", () => {
       raw_text: "Willing to comply.",
       structured_form: null,
       plain_language: "You agree to follow the study rules.",
+      confidence: 1.0,
+      ambiguity_type: null,
+      doctor_question: null,
     });
     const got = getPredicatesForTrial("NCT00000001");
     expect(got[0].structured_form).toBeNull();
@@ -150,6 +156,9 @@ describe("predicate DAO", () => {
         raw_text: "bad",
         structured_form: null,
         plain_language: "bad",
+        confidence: 1.0,
+        ambiguity_type: null,
+        doctor_question: null,
       }),
     ).toThrow(/CHECK constraint/);
   });
@@ -163,6 +172,9 @@ describe("predicate DAO", () => {
       raw_text: "x",
       structured_form: null,
       plain_language: "x",
+      confidence: 1.0,
+      ambiguity_type: null,
+      doctor_question: null,
     });
     const db = getDb();
     db.prepare("DELETE FROM trials WHERE nct_id = ?").run("NCT00000001");
@@ -179,6 +191,9 @@ describe("predicate DAO", () => {
       raw_text: "x",
       structured_form: null,
       plain_language: "x",
+      confidence: 1.0,
+      ambiguity_type: null,
+      doctor_question: null,
     });
     expect(getTrialsWithoutPredicates()).toEqual(["NCT00000002"]);
   });
@@ -305,5 +320,50 @@ describe("trial DAO v2 columns", () => {
     insertTrial(sampleTrial);
     insertTrial({ ...sampleTrial, nct_id: "NCT00000002" });
     expect(countTrials()).toBe(2);
+  });
+});
+
+describe("predicate v2 columns", () => {
+  beforeEach(() => {
+    resetDbForTest();
+    if (existsSync(TEST_DB)) unlinkSync(TEST_DB);
+    process.env.DB_PATH = TEST_DB;
+  });
+
+  it("round-trips confidence + ambiguity_type + doctor_question", () => {
+    insertTrial(sampleTrial);
+    insertPredicate({
+      nct_id: "NCT00000001",
+      type: "OTHER",
+      polarity: "INCLUSION",
+      raw_text: "Adequate organ function",
+      structured_form: null,
+      plain_language: "Your organs must be working well.",
+      confidence: 0.7,
+      ambiguity_type: "NEEDS_LAB_VALUES",
+      doctor_question: "What are my latest CBC and metabolic panel values?",
+    });
+    const preds = getPredicatesForTrial("NCT00000001");
+    expect(preds[0].confidence).toBe(0.7);
+    expect(preds[0].ambiguity_type).toBe("NEEDS_LAB_VALUES");
+    expect(preds[0].doctor_question).toContain("CBC");
+  });
+
+  it("round-trips nulls for ambiguity fields", () => {
+    insertTrial(sampleTrial);
+    insertPredicate({
+      nct_id: "NCT00000001",
+      type: "LAB_VALUE",
+      polarity: "INCLUSION",
+      raw_text: "ANC >= 1500",
+      structured_form: { metric: "ANC", operator: ">=", value: 1500 },
+      plain_language: "Your WBC is high enough.",
+      confidence: 0.95,
+      ambiguity_type: null,
+      doctor_question: null,
+    });
+    const preds = getPredicatesForTrial("NCT00000001");
+    expect(preds[0].ambiguity_type).toBeNull();
+    expect(preds[0].doctor_question).toBeNull();
   });
 });

@@ -27,6 +27,8 @@ export type PredicateType =
 
 export type Polarity = "INCLUSION" | "EXCLUSION";
 
+export type AmbiguityType = "NEEDS_LAB_VALUES" | "NEEDS_CLINICAL_JUDGMENT" | "NEEDS_DEFINITION" | "NEEDS_RECENT_IMAGING";
+
 export interface Predicate {
   id?: number;
   nct_id: string;
@@ -35,6 +37,9 @@ export interface Predicate {
   raw_text: string;
   structured_form: Record<string, unknown> | null;
   plain_language: string;
+  confidence: number;
+  ambiguity_type: AmbiguityType | null;
+  doctor_question: string | null;
 }
 
 export interface VectorSearchResult {

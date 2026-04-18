@@ -5,7 +5,7 @@ const BASE_URL = "https://clinicaltrials.gov/api/v2/studies";
 interface StudyEnvelope {
   protocolSection?: {
     identificationModule?: { nctId?: string; briefTitle?: string };
-    descriptionModule?: { briefSummary?: string };
+    descriptionModule?: { briefSummary?: string; detailedDescription?: string };
     designModule?: { phases?: string[] };
     statusModule?: {
       overallStatus?: string;
@@ -23,7 +23,12 @@ interface StudyEnvelope {
         country?: string;
       }>;
     };
-    eligibilityModule?: { eligibilityCriteria?: string };
+    eligibilityModule?: {
+      eligibilityCriteria?: string;
+      minimumAge?: string;
+      maximumAge?: string;
+      sex?: string;
+    };
   };
 }
 
@@ -83,6 +88,7 @@ export function transformStudy(s: StudyEnvelope): Trial | null {
     nct_id,
     title,
     brief_summary: proto?.descriptionModule?.briefSummary ?? null,
+    detailed_description: proto?.descriptionModule?.detailedDescription ?? null,
     phase: proto?.designModule?.phases?.[0] ?? null,
     status,
     conditions: proto?.conditionsModule?.conditions ?? [],
@@ -95,8 +101,13 @@ export function transformStudy(s: StudyEnvelope): Trial | null {
       city: l.city ?? "",
       state: l.state ?? "",
       country: l.country ?? "",
+      lat: null,
+      lng: null,
     })),
     raw_eligibility: proto?.eligibilityModule?.eligibilityCriteria ?? null,
+    min_age: proto?.eligibilityModule?.minimumAge ?? null,
+    max_age: proto?.eligibilityModule?.maximumAge ?? null,
+    sex: proto?.eligibilityModule?.sex ?? null,
     last_updated: proto?.statusModule?.lastUpdatePostDateStruct?.date ?? null,
   };
 }

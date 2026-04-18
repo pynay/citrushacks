@@ -43,7 +43,11 @@ function initDb(path: string): Database.Database {
       polarity        TEXT NOT NULL CHECK (polarity IN ('INCLUSION','EXCLUSION')),
       raw_text        TEXT NOT NULL,
       structured_form TEXT,
-      plain_language  TEXT NOT NULL
+      plain_language  TEXT NOT NULL,
+      confidence      REAL NOT NULL DEFAULT 1.0,
+      ambiguity_type  TEXT CHECK (ambiguity_type IS NULL OR ambiguity_type IN
+                        ('NEEDS_LAB_VALUES','NEEDS_CLINICAL_JUDGMENT','NEEDS_DEFINITION','NEEDS_RECENT_IMAGING')),
+      doctor_question TEXT
     );
     CREATE INDEX IF NOT EXISTS idx_predicates_nct ON eligibility_predicates(nct_id);
     CREATE INDEX IF NOT EXISTS idx_predicates_type ON eligibility_predicates(type);
@@ -220,14 +224,19 @@ interface PredicateRow {
   raw_text: string;
   structured_form: string | null;
   plain_language: string;
+  confidence: number;
+  ambiguity_type: string | null;
+  doctor_question: string | null;
 }
 
 export function insertPredicate(p: Predicate): number {
   const db = getDb();
   const stmt = db.prepare(`
     INSERT INTO eligibility_predicates
-      (nct_id, type, polarity, raw_text, structured_form, plain_language)
-    VALUES (@nct_id, @type, @polarity, @raw_text, @structured_form, @plain_language)
+      (nct_id, type, polarity, raw_text, structured_form, plain_language,
+       confidence, ambiguity_type, doctor_question)
+    VALUES (@nct_id, @type, @polarity, @raw_text, @structured_form, @plain_language,
+       @confidence, @ambiguity_type, @doctor_question)
   `);
   const info = stmt.run({
     nct_id: p.nct_id,
@@ -236,6 +245,9 @@ export function insertPredicate(p: Predicate): number {
     raw_text: p.raw_text,
     structured_form: p.structured_form ? JSON.stringify(p.structured_form) : null,
     plain_language: p.plain_language,
+    confidence: p.confidence,
+    ambiguity_type: p.ambiguity_type,
+    doctor_question: p.doctor_question,
   });
   return Number(info.lastInsertRowid);
 }
@@ -253,6 +265,9 @@ export function getPredicatesForTrial(nct_id: string): Predicate[] {
     raw_text: r.raw_text,
     structured_form: r.structured_form ? JSON.parse(r.structured_form) : null,
     plain_language: r.plain_language,
+    confidence: r.confidence,
+    ambiguity_type: r.ambiguity_type as Predicate["ambiguity_type"],
+    doctor_question: r.doctor_question,
   }));
 }
 
