@@ -2,6 +2,7 @@ import Database from "better-sqlite3";
 import * as sqliteVec from "sqlite-vec";
 import { mkdirSync } from "node:fs";
 import { dirname } from "node:path";
+import type { Trial } from "./types.js";
 
 let dbInstance: Database.Database | null = null;
 
@@ -63,4 +64,89 @@ export function getDb(): Database.Database {
 export function resetDbForTest(): void {
   if (dbInstance) dbInstance.close();
   dbInstance = null;
+}
+
+interface TrialRow {
+  nct_id: string;
+  title: string;
+  brief_summary: string | null;
+  phase: string | null;
+  status: string;
+  conditions_json: string;
+  interventions_json: string;
+  locations_json: string;
+  raw_eligibility: string | null;
+  last_updated: string | null;
+}
+
+function rowToTrial(row: TrialRow): Trial {
+  return {
+    nct_id: row.nct_id,
+    title: row.title,
+    brief_summary: row.brief_summary,
+    phase: row.phase,
+    status: row.status,
+    conditions: JSON.parse(row.conditions_json),
+    interventions: JSON.parse(row.interventions_json),
+    locations: JSON.parse(row.locations_json),
+    raw_eligibility: row.raw_eligibility,
+    last_updated: row.last_updated,
+  };
+}
+
+export function insertTrial(t: Trial): void {
+  const db = getDb();
+  const stmt = db.prepare(`
+    INSERT INTO trials (nct_id, title, brief_summary, phase, status,
+      conditions_json, interventions_json, locations_json,
+      raw_eligibility, last_updated)
+    VALUES (@nct_id, @title, @brief_summary, @phase, @status,
+      @conditions_json, @interventions_json, @locations_json,
+      @raw_eligibility, @last_updated)
+    ON CONFLICT(nct_id) DO UPDATE SET
+      title = excluded.title,
+      brief_summary = excluded.brief_summary,
+      phase = excluded.phase,
+      status = excluded.status,
+      conditions_json = excluded.conditions_json,
+      interventions_json = excluded.interventions_json,
+      locations_json = excluded.locations_json,
+      raw_eligibility = excluded.raw_eligibility,
+      last_updated = excluded.last_updated
+  `);
+  stmt.run({
+    nct_id: t.nct_id,
+    title: t.title,
+    brief_summary: t.brief_summary,
+    phase: t.phase,
+    status: t.status,
+    conditions_json: JSON.stringify(t.conditions),
+    interventions_json: JSON.stringify(t.interventions),
+    locations_json: JSON.stringify(t.locations),
+    raw_eligibility: t.raw_eligibility,
+    last_updated: t.last_updated,
+  });
+}
+
+export function getTrial(nct_id: string): Trial | null {
+  const db = getDb();
+  const row = db.prepare("SELECT * FROM trials WHERE nct_id = ?").get(nct_id) as
+    | TrialRow
+    | undefined;
+  return row ? rowToTrial(row) : null;
+}
+
+export function getAllTrialIds(): string[] {
+  const db = getDb();
+  return (db.prepare("SELECT nct_id FROM trials ORDER BY nct_id").all() as { nct_id: string }[]).map(
+    (r) => r.nct_id,
+  );
+}
+
+export function insertTrialsBatch(trials: Trial[]): void {
+  const db = getDb();
+  const tx = db.transaction((ts: Trial[]) => {
+    for (const t of ts) insertTrial(t);
+  });
+  tx(trials);
 }
