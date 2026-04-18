@@ -2,7 +2,7 @@ import Database from "better-sqlite3";
 import * as sqliteVec from "sqlite-vec";
 import { mkdirSync } from "node:fs";
 import { dirname } from "node:path";
-import type { Trial, Predicate } from "./types.js";
+import type { Trial, Predicate, VectorSearchResult } from "./types.js";
 
 let dbInstance: Database.Database | null = null;
 
@@ -202,6 +202,46 @@ export function getTrialsWithoutPredicates(): string[] {
       `SELECT t.nct_id FROM trials t
        LEFT JOIN eligibility_predicates p ON p.nct_id = t.nct_id
        WHERE p.id IS NULL
+       ORDER BY t.nct_id`,
+    )
+    .all() as { nct_id: string }[];
+  return rows.map((r) => r.nct_id);
+}
+
+export function insertVector(nct_id: string, vec: Float32Array): void {
+  if (vec.length !== 768) {
+    throw new Error(`Expected 768-dim vector, got ${vec.length}`);
+  }
+  const db = getDb();
+  const buf = Buffer.from(vec.buffer, vec.byteOffset, vec.byteLength);
+  db.prepare(
+    "INSERT OR REPLACE INTO trial_vectors (nct_id, embedding) VALUES (?, ?)",
+  ).run(nct_id, buf);
+}
+
+export function vectorSearch(embedding: Float32Array, k: number): VectorSearchResult[] {
+  if (embedding.length !== 768) {
+    throw new Error(`Expected 768-dim vector, got ${embedding.length}`);
+  }
+  const db = getDb();
+  const buf = Buffer.from(embedding.buffer, embedding.byteOffset, embedding.byteLength);
+  const rows = db
+    .prepare(
+      `SELECT nct_id, distance FROM trial_vectors
+       WHERE embedding MATCH ? AND k = ?
+       ORDER BY distance`,
+    )
+    .all(buf, k) as { nct_id: string; distance: number }[];
+  return rows;
+}
+
+export function getTrialsWithoutEmbeddings(): string[] {
+  const db = getDb();
+  const rows = db
+    .prepare(
+      `SELECT t.nct_id FROM trials t
+       LEFT JOIN trial_vectors v ON v.nct_id = t.nct_id
+       WHERE v.nct_id IS NULL
        ORDER BY t.nct_id`,
     )
     .all() as { nct_id: string }[];

@@ -9,6 +9,9 @@ import {
   insertPredicate,
   getPredicatesForTrial,
   getTrialsWithoutPredicates,
+  insertVector,
+  vectorSearch,
+  getTrialsWithoutEmbeddings,
 } from "./db.js";
 import type { Trial, Predicate } from "./types.js";
 
@@ -169,5 +172,48 @@ describe("predicate DAO", () => {
       plain_language: "x",
     });
     expect(getTrialsWithoutPredicates()).toEqual(["NCT00000002"]);
+  });
+});
+
+describe("vector DAO", () => {
+  beforeEach(() => {
+    resetDbForTest();
+    if (existsSync(TEST_DB)) unlinkSync(TEST_DB);
+    process.env.DB_PATH = TEST_DB;
+  });
+
+  it("round-trips a vector via nearest-neighbor", () => {
+    insertTrial(sampleTrial);
+    const vec = new Float32Array(768);
+    for (let i = 0; i < 768; i++) vec[i] = Math.sin(i / 50);
+    insertVector("NCT00000001", vec);
+
+    const results = vectorSearch(vec, 1);
+    expect(results.length).toBe(1);
+    expect(results[0].nct_id).toBe("NCT00000001");
+    expect(results[0].distance).toBeLessThan(0.001);
+  });
+
+  it("returns k nearest neighbors", () => {
+    for (let i = 1; i <= 3; i++) {
+      const nct = `NCT0000000${i}`;
+      insertTrial({ ...sampleTrial, nct_id: nct });
+      const vec = new Float32Array(768);
+      vec[0] = i;
+      insertVector(nct, vec);
+    }
+    const query = new Float32Array(768);
+    query[0] = 1;
+    const results = vectorSearch(query, 2);
+    expect(results.length).toBe(2);
+    expect(results[0].nct_id).toBe("NCT00000001");
+  });
+
+  it("lists trials without embeddings", () => {
+    insertTrial(sampleTrial);
+    insertTrial({ ...sampleTrial, nct_id: "NCT00000002" });
+    const vec = new Float32Array(768);
+    insertVector("NCT00000001", vec);
+    expect(getTrialsWithoutEmbeddings()).toEqual(["NCT00000002"]);
   });
 });
