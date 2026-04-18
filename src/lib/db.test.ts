@@ -1,7 +1,16 @@
 import { describe, it, expect, beforeEach } from "vitest";
 import { unlinkSync, existsSync } from "node:fs";
-import { getDb, resetDbForTest, insertTrial, getTrial, getAllTrialIds } from "./db.js";
-import type { Trial } from "./types.js";
+import {
+  getDb,
+  resetDbForTest,
+  insertTrial,
+  getTrial,
+  getAllTrialIds,
+  insertPredicate,
+  getPredicatesForTrial,
+  getTrialsWithoutPredicates,
+} from "./db.js";
+import type { Trial, Predicate } from "./types.js";
 
 const TEST_DB = "data/test.db";
 
@@ -77,5 +86,88 @@ describe("trial DAO", () => {
     insertTrial({ ...sampleTrial, nct_id: "NCT00000002" });
     const ids = getAllTrialIds().sort();
     expect(ids).toEqual(["NCT00000001", "NCT00000002"]);
+  });
+});
+
+describe("predicate DAO", () => {
+  beforeEach(() => {
+    resetDbForTest();
+    if (existsSync(TEST_DB)) unlinkSync(TEST_DB);
+    process.env.DB_PATH = TEST_DB;
+  });
+
+  it("inserts and retrieves predicates", () => {
+    insertTrial(sampleTrial);
+    const p: Predicate = {
+      nct_id: "NCT00000001",
+      type: "DIAGNOSIS",
+      polarity: "INCLUSION",
+      raw_text: "Adults with NSCLC",
+      structured_form: { condition: "NSCLC" },
+      plain_language: "Adults who have NSCLC.",
+    };
+    const id = insertPredicate(p);
+    expect(id).toBeGreaterThan(0);
+    const got = getPredicatesForTrial("NCT00000001");
+    expect(got.length).toBe(1);
+    expect(got[0].structured_form).toEqual({ condition: "NSCLC" });
+  });
+
+  it("stores null structured_form", () => {
+    insertTrial(sampleTrial);
+    insertPredicate({
+      nct_id: "NCT00000001",
+      type: "OTHER",
+      polarity: "INCLUSION",
+      raw_text: "Willing to comply.",
+      structured_form: null,
+      plain_language: "You agree to follow the study rules.",
+    });
+    const got = getPredicatesForTrial("NCT00000001");
+    expect(got[0].structured_form).toBeNull();
+  });
+
+  it("rejects invalid type via CHECK constraint", () => {
+    insertTrial(sampleTrial);
+    expect(() =>
+      insertPredicate({
+        nct_id: "NCT00000001",
+        // @ts-expect-error intentionally invalid
+        type: "INVALID",
+        polarity: "INCLUSION",
+        raw_text: "bad",
+        structured_form: null,
+        plain_language: "bad",
+      }),
+    ).toThrow(/CHECK constraint/);
+  });
+
+  it("cascades delete from trial to predicates", () => {
+    insertTrial(sampleTrial);
+    insertPredicate({
+      nct_id: "NCT00000001",
+      type: "DIAGNOSIS",
+      polarity: "INCLUSION",
+      raw_text: "x",
+      structured_form: null,
+      plain_language: "x",
+    });
+    const db = getDb();
+    db.prepare("DELETE FROM trials WHERE nct_id = ?").run("NCT00000001");
+    expect(getPredicatesForTrial("NCT00000001").length).toBe(0);
+  });
+
+  it("lists trials without predicates", () => {
+    insertTrial(sampleTrial);
+    insertTrial({ ...sampleTrial, nct_id: "NCT00000002" });
+    insertPredicate({
+      nct_id: "NCT00000001",
+      type: "DIAGNOSIS",
+      polarity: "INCLUSION",
+      raw_text: "x",
+      structured_form: null,
+      plain_language: "x",
+    });
+    expect(getTrialsWithoutPredicates()).toEqual(["NCT00000002"]);
   });
 });

@@ -2,7 +2,7 @@ import Database from "better-sqlite3";
 import * as sqliteVec from "sqlite-vec";
 import { mkdirSync } from "node:fs";
 import { dirname } from "node:path";
-import type { Trial } from "./types.js";
+import type { Trial, Predicate } from "./types.js";
 
 let dbInstance: Database.Database | null = null;
 
@@ -149,4 +149,61 @@ export function insertTrialsBatch(trials: Trial[]): void {
     for (const t of ts) insertTrial(t);
   });
   tx(trials);
+}
+
+interface PredicateRow {
+  id: number;
+  nct_id: string;
+  type: string;
+  polarity: string;
+  raw_text: string;
+  structured_form: string | null;
+  plain_language: string;
+}
+
+export function insertPredicate(p: Predicate): number {
+  const db = getDb();
+  const stmt = db.prepare(`
+    INSERT INTO eligibility_predicates
+      (nct_id, type, polarity, raw_text, structured_form, plain_language)
+    VALUES (@nct_id, @type, @polarity, @raw_text, @structured_form, @plain_language)
+  `);
+  const info = stmt.run({
+    nct_id: p.nct_id,
+    type: p.type,
+    polarity: p.polarity,
+    raw_text: p.raw_text,
+    structured_form: p.structured_form ? JSON.stringify(p.structured_form) : null,
+    plain_language: p.plain_language,
+  });
+  return Number(info.lastInsertRowid);
+}
+
+export function getPredicatesForTrial(nct_id: string): Predicate[] {
+  const db = getDb();
+  const rows = db
+    .prepare("SELECT * FROM eligibility_predicates WHERE nct_id = ? ORDER BY id")
+    .all(nct_id) as PredicateRow[];
+  return rows.map((r) => ({
+    id: r.id,
+    nct_id: r.nct_id,
+    type: r.type as Predicate["type"],
+    polarity: r.polarity as Predicate["polarity"],
+    raw_text: r.raw_text,
+    structured_form: r.structured_form ? JSON.parse(r.structured_form) : null,
+    plain_language: r.plain_language,
+  }));
+}
+
+export function getTrialsWithoutPredicates(): string[] {
+  const db = getDb();
+  const rows = db
+    .prepare(
+      `SELECT t.nct_id FROM trials t
+       LEFT JOIN eligibility_predicates p ON p.nct_id = t.nct_id
+       WHERE p.id IS NULL
+       ORDER BY t.nct_id`,
+    )
+    .all() as { nct_id: string }[];
+  return rows.map((r) => r.nct_id);
 }
