@@ -21,6 +21,7 @@ interface StudyEnvelope {
         city?: string;
         state?: string;
         country?: string;
+        geoPoint?: { lat?: number; lon?: number };
       }>;
     };
     eligibilityModule?: {
@@ -39,20 +40,20 @@ interface ApiResponse {
 
 export interface FetchOpts {
   limit?: number;
+  pageSize?: number;
   onPage?: (page: number, total: number) => void;
 }
 
 export async function fetchRawStudies(opts: FetchOpts = {}): Promise<StudyEnvelope[]> {
-  const { limit, onPage } = opts;
+  const { limit, pageSize = 1000, onPage } = opts;
   const studies: StudyEnvelope[] = [];
   let pageToken: string | undefined;
   let page = 0;
 
   while (true) {
     const params = new URLSearchParams({
-      "query.cond": "(non-small cell lung cancer) OR (NSCLC)",
       "filter.overallStatus": "RECRUITING",
-      pageSize: "100",
+      pageSize: String(pageSize),
       fields: "protocolSection",
       format: "json",
     });
@@ -66,9 +67,7 @@ export async function fetchRawStudies(opts: FetchOpts = {}): Promise<StudyEnvelo
     page += 1;
     onPage?.(page, studies.length);
 
-    if (limit && studies.length >= limit) {
-      return studies.slice(0, limit);
-    }
+    if (limit && studies.length >= limit) return studies.slice(0, limit);
     if (!data.nextPageToken) return studies;
     pageToken = data.nextPageToken;
 
@@ -101,8 +100,8 @@ export function transformStudy(s: StudyEnvelope): Trial | null {
       city: l.city ?? "",
       state: l.state ?? "",
       country: l.country ?? "",
-      lat: null,
-      lng: null,
+      lat: l.geoPoint?.lat ?? null,
+      lng: l.geoPoint?.lon ?? null,
     })),
     raw_eligibility: proto?.eligibilityModule?.eligibilityCriteria ?? null,
     min_age: proto?.eligibilityModule?.minimumAge ?? null,
@@ -112,10 +111,7 @@ export function transformStudy(s: StudyEnvelope): Trial | null {
   };
 }
 
-export async function fetchTrials(opts: FetchOpts = {}): Promise<{
-  trials: Trial[];
-  skipped: StudyEnvelope[];
-}> {
+export async function fetchTrials(opts: FetchOpts = {}): Promise<{ trials: Trial[]; skipped: StudyEnvelope[] }> {
   const raw = await fetchRawStudies(opts);
   const trials: Trial[] = [];
   const skipped: StudyEnvelope[] = [];
