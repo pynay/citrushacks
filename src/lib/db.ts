@@ -17,17 +17,21 @@ function initDb(path: string): Database.Database {
 
   db.exec(`
     CREATE TABLE IF NOT EXISTS trials (
-      nct_id             TEXT PRIMARY KEY,
-      title              TEXT NOT NULL,
-      brief_summary      TEXT,
-      phase              TEXT,
-      status             TEXT NOT NULL,
-      conditions_json    TEXT NOT NULL,
-      interventions_json TEXT NOT NULL,
-      locations_json     TEXT NOT NULL,
-      raw_eligibility    TEXT,
-      last_updated       TEXT,
-      ingested_at        TEXT NOT NULL DEFAULT (datetime('now'))
+      nct_id                TEXT PRIMARY KEY,
+      title                 TEXT NOT NULL,
+      brief_summary         TEXT,
+      detailed_description  TEXT,
+      phase                 TEXT,
+      status                TEXT NOT NULL,
+      conditions_json       TEXT NOT NULL,
+      interventions_json    TEXT NOT NULL,
+      locations_json        TEXT NOT NULL,
+      raw_eligibility       TEXT,
+      min_age               TEXT,
+      max_age               TEXT,
+      sex                   TEXT,
+      last_updated          TEXT,
+      ingested_at           TEXT NOT NULL DEFAULT (datetime('now'))
     );
 
     CREATE TABLE IF NOT EXISTS eligibility_predicates (
@@ -70,12 +74,16 @@ interface TrialRow {
   nct_id: string;
   title: string;
   brief_summary: string | null;
+  detailed_description: string | null;
   phase: string | null;
   status: string;
   conditions_json: string;
   interventions_json: string;
   locations_json: string;
   raw_eligibility: string | null;
+  min_age: string | null;
+  max_age: string | null;
+  sex: string | null;
   last_updated: string | null;
 }
 
@@ -84,12 +92,16 @@ function rowToTrial(row: TrialRow): Trial {
     nct_id: row.nct_id,
     title: row.title,
     brief_summary: row.brief_summary,
+    detailed_description: row.detailed_description,
     phase: row.phase,
     status: row.status,
     conditions: JSON.parse(row.conditions_json),
     interventions: JSON.parse(row.interventions_json),
     locations: JSON.parse(row.locations_json),
     raw_eligibility: row.raw_eligibility,
+    min_age: row.min_age,
+    max_age: row.max_age,
+    sex: row.sex,
     last_updated: row.last_updated,
   };
 }
@@ -97,35 +109,47 @@ function rowToTrial(row: TrialRow): Trial {
 export function insertTrial(t: Trial): void {
   const db = getDb();
   const stmt = db.prepare(`
-    INSERT INTO trials (nct_id, title, brief_summary, phase, status,
+    INSERT INTO trials (nct_id, title, brief_summary, detailed_description, phase, status,
       conditions_json, interventions_json, locations_json,
-      raw_eligibility, last_updated)
-    VALUES (@nct_id, @title, @brief_summary, @phase, @status,
+      raw_eligibility, min_age, max_age, sex, last_updated)
+    VALUES (@nct_id, @title, @brief_summary, @detailed_description, @phase, @status,
       @conditions_json, @interventions_json, @locations_json,
-      @raw_eligibility, @last_updated)
+      @raw_eligibility, @min_age, @max_age, @sex, @last_updated)
     ON CONFLICT(nct_id) DO UPDATE SET
       title = excluded.title,
       brief_summary = excluded.brief_summary,
+      detailed_description = excluded.detailed_description,
       phase = excluded.phase,
       status = excluded.status,
       conditions_json = excluded.conditions_json,
       interventions_json = excluded.interventions_json,
       locations_json = excluded.locations_json,
       raw_eligibility = excluded.raw_eligibility,
+      min_age = excluded.min_age,
+      max_age = excluded.max_age,
+      sex = excluded.sex,
       last_updated = excluded.last_updated
   `);
   stmt.run({
     nct_id: t.nct_id,
     title: t.title,
     brief_summary: t.brief_summary,
+    detailed_description: t.detailed_description,
     phase: t.phase,
     status: t.status,
     conditions_json: JSON.stringify(t.conditions),
     interventions_json: JSON.stringify(t.interventions),
     locations_json: JSON.stringify(t.locations),
     raw_eligibility: t.raw_eligibility,
+    min_age: t.min_age,
+    max_age: t.max_age,
+    sex: t.sex,
     last_updated: t.last_updated,
   });
+}
+
+export function countTrials(): number {
+  return (getDb().prepare("SELECT COUNT(*) as n FROM trials").get() as { n: number }).n;
 }
 
 export function getTrial(nct_id: string): Trial | null {

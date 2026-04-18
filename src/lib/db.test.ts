@@ -12,6 +12,7 @@ import {
   insertVector,
   vectorSearch,
   getTrialsWithoutEmbeddings,
+  countTrials,
 } from "./db.js";
 import type { Trial, Predicate } from "./types.js";
 
@@ -48,12 +49,16 @@ const sampleTrial: Trial = {
   nct_id: "NCT00000001",
   title: "A Phase 2 Study of Foo in NSCLC",
   brief_summary: "Testing foo.",
+  detailed_description: null,
   phase: "PHASE2",
   status: "RECRUITING",
   conditions: ["NSCLC", "Lung Cancer"],
   interventions: [{ name: "Foo", type: "DRUG" }],
-  locations: [{ facility: "UCLA", city: "Los Angeles", state: "CA", country: "US" }],
+  locations: [{ facility: "UCLA", city: "Los Angeles", state: "CA", country: "US", lat: null, lng: null }],
   raw_eligibility: "Inclusion:\n- Adults with NSCLC\nExclusion:\n- Prior chemo",
+  min_age: null,
+  max_age: null,
+  sex: null,
   last_updated: "2026-04-01",
 };
 
@@ -215,5 +220,46 @@ describe("vector DAO", () => {
     const vec = new Float32Array(768);
     insertVector("NCT00000001", vec);
     expect(getTrialsWithoutEmbeddings()).toEqual(["NCT00000002"]);
+  });
+});
+
+describe("trial DAO v2 columns", () => {
+  beforeEach(() => {
+    resetDbForTest();
+    if (existsSync(TEST_DB)) unlinkSync(TEST_DB);
+    process.env.DB_PATH = TEST_DB;
+  });
+
+  it("round-trips detailed_description, min_age, max_age, sex", () => {
+    const t = {
+      ...sampleTrial,
+      detailed_description: "Detailed study protocol...",
+      min_age: "18 Years",
+      max_age: "N/A",
+      sex: "ALL",
+    };
+    insertTrial(t);
+    const got = getTrial(t.nct_id)!;
+    expect(got.detailed_description).toBe("Detailed study protocol...");
+    expect(got.min_age).toBe("18 Years");
+    expect(got.max_age).toBe("N/A");
+    expect(got.sex).toBe("ALL");
+  });
+
+  it("stores lat/lng in locations JSON", () => {
+    const t = {
+      ...sampleTrial,
+      locations: [{ facility: "UCSD", city: "San Diego", state: "CA", country: "US", lat: 32.88, lng: -117.24 }],
+    };
+    insertTrial(t);
+    const got = getTrial(t.nct_id)!;
+    expect(got.locations[0].lat).toBe(32.88);
+    expect(got.locations[0].lng).toBe(-117.24);
+  });
+
+  it("countTrials reports total", () => {
+    insertTrial(sampleTrial);
+    insertTrial({ ...sampleTrial, nct_id: "NCT00000002" });
+    expect(countTrials()).toBe(2);
   });
 });
