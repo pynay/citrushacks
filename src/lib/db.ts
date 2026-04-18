@@ -48,6 +48,13 @@ function initDb(path: string): Database.Database {
     CREATE INDEX IF NOT EXISTS idx_predicates_nct ON eligibility_predicates(nct_id);
     CREATE INDEX IF NOT EXISTS idx_predicates_type ON eligibility_predicates(type);
 
+    CREATE TABLE IF NOT EXISTS parsed_trials (
+      nct_id         TEXT PRIMARY KEY REFERENCES trials(nct_id) ON DELETE CASCADE,
+      parsed_at      TEXT NOT NULL DEFAULT (datetime('now')),
+      parser_version TEXT NOT NULL,
+      needs_review   INTEGER NOT NULL DEFAULT 0
+    );
+
     CREATE VIRTUAL TABLE IF NOT EXISTS trial_vectors USING vec0(
       nct_id TEXT PRIMARY KEY,
       embedding float[768]
@@ -150,6 +157,36 @@ export function insertTrial(t: Trial): void {
 
 export function countTrials(): number {
   return (getDb().prepare("SELECT COUNT(*) as n FROM trials").get() as { n: number }).n;
+}
+
+export function isParsed(nct_id: string): boolean {
+  const db = getDb();
+  const row = db.prepare("SELECT 1 FROM parsed_trials WHERE nct_id = ?").get(nct_id);
+  return row !== undefined;
+}
+
+export function getParserVersion(nct_id: string): string | null {
+  const db = getDb();
+  const row = db.prepare("SELECT parser_version FROM parsed_trials WHERE nct_id = ?").get(nct_id) as
+    | { parser_version: string }
+    | undefined;
+  return row?.parser_version ?? null;
+}
+
+export function markParsed(nct_id: string, parser_version: string, needs_review: boolean): void {
+  const db = getDb();
+  db.prepare(`
+    INSERT INTO parsed_trials (nct_id, parser_version, needs_review)
+    VALUES (?, ?, ?)
+    ON CONFLICT(nct_id) DO UPDATE SET
+      parsed_at = datetime('now'),
+      parser_version = excluded.parser_version,
+      needs_review = excluded.needs_review
+  `).run(nct_id, parser_version, needs_review ? 1 : 0);
+}
+
+export function deletePredicatesForTrial(nct_id: string): void {
+  getDb().prepare("DELETE FROM eligibility_predicates WHERE nct_id = ?").run(nct_id);
 }
 
 export function getTrial(nct_id: string): Trial | null {

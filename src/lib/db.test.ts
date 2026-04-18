@@ -13,6 +13,10 @@ import {
   vectorSearch,
   getTrialsWithoutEmbeddings,
   countTrials,
+  isParsed,
+  markParsed,
+  getParserVersion,
+  deletePredicatesForTrial,
 } from "./db.js";
 import type { Trial, Predicate } from "./types.js";
 
@@ -220,6 +224,46 @@ describe("vector DAO", () => {
     const vec = new Float32Array(768);
     insertVector("NCT00000001", vec);
     expect(getTrialsWithoutEmbeddings()).toEqual(["NCT00000002"]);
+  });
+});
+
+describe("parsed_trials DAO", () => {
+  beforeEach(() => {
+    resetDbForTest();
+    if (existsSync(TEST_DB)) unlinkSync(TEST_DB);
+    process.env.DB_PATH = TEST_DB;
+  });
+
+  it("isParsed returns false before marking", () => {
+    insertTrial(sampleTrial);
+    expect(isParsed("NCT00000001")).toBe(false);
+  });
+
+  it("markParsed then isParsed returns true", () => {
+    insertTrial(sampleTrial);
+    markParsed("NCT00000001", "v1.0.0", false);
+    expect(isParsed("NCT00000001")).toBe(true);
+    expect(getParserVersion("NCT00000001")).toBe("v1.0.0");
+  });
+
+  it("markParsed upsert updates parser_version", () => {
+    insertTrial(sampleTrial);
+    markParsed("NCT00000001", "v1.0.0", false);
+    markParsed("NCT00000001", "v1.1.0", true);
+    expect(getParserVersion("NCT00000001")).toBe("v1.1.0");
+  });
+
+  it("deletePredicatesForTrial removes all predicates for a trial", () => {
+    insertTrial(sampleTrial);
+    insertPredicate({ nct_id: "NCT00000001", type: "DIAGNOSIS", polarity: "INCLUSION",
+      raw_text: "x", structured_form: null, plain_language: "x",
+      confidence: 1, ambiguity_type: null, doctor_question: null });
+    insertPredicate({ nct_id: "NCT00000001", type: "STAGE", polarity: "INCLUSION",
+      raw_text: "y", structured_form: null, plain_language: "y",
+      confidence: 1, ambiguity_type: null, doctor_question: null });
+    expect(getPredicatesForTrial("NCT00000001").length).toBe(2);
+    deletePredicatesForTrial("NCT00000001");
+    expect(getPredicatesForTrial("NCT00000001").length).toBe(0);
   });
 });
 
