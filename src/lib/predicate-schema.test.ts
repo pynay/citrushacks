@@ -116,3 +116,28 @@ describe("buildGeminiResponseSchema", () => {
     expect(s.properties.predicates).toBeDefined();
   });
 });
+
+describe("ParserOutputSchema v2", () => {
+  it("requires confidence in range [0,1]", () => {
+    const input = {
+      predicates: [{
+        raw_text: "x", type: "OTHER", polarity: "INCLUSION",
+        structured_form: null, plain_language: "x", confidence: 0.8,
+      }],
+    };
+    expect(ParserOutputSchema.safeParse(input).success).toBe(true);
+    const bad = { predicates: [{ ...input.predicates[0], confidence: 1.5 }] };
+    expect(ParserOutputSchema.safeParse(bad).success).toBe(false);
+  });
+
+  it("defaults confidence to 1.0 when missing (legacy)", () => {
+    const r = ParserOutputSchema.safeParse({
+      predicates: [{
+        raw_text: "x", type: "OTHER", polarity: "INCLUSION",
+        structured_form: null, plain_language: "x",
+      }],
+    });
+    expect(r.success).toBe(true);
+    if (r.success) expect(r.data.predicates[0].confidence).toBe(1.0);
+  });
+});

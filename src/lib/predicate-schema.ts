@@ -39,6 +39,7 @@ export const ParsedPredicateSchema = z.object({
   polarity: PolaritySchema,
   structured_form: StructuredFormSchema,
   plain_language: z.string().min(1),
+  confidence: z.number().min(0).max(1).default(1.0),
 });
 
 export const ParserOutputSchema = z.object({
@@ -82,8 +83,9 @@ export function buildGeminiResponseSchema(): unknown {
                 "JSON-serialized structured fields for this predicate, or the string \"null\" / null if too vague to structure. Example: '{\"metric\":\"ANC\",\"operator\":\">=\",\"value\":1500,\"unit\":\"cells/uL\"}'",
             },
             plain_language: { type: "string" },
+            confidence: { type: "number", description: "0.0-1.0 confidence this predicate is correctly extracted" },
           },
-          required: ["raw_text", "type", "polarity", "structured_form", "plain_language"],
+          required: ["raw_text", "type", "polarity", "structured_form", "plain_language", "confidence"],
         },
       },
     },
