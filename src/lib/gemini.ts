@@ -93,7 +93,11 @@ async function generateWithRetry(args: {
         msg.includes("\"code\":503") ||
         msg.includes("UNAVAILABLE") ||
         msg.includes("\"code\":500") ||
-        msg.includes("INTERNAL");
+        msg.includes("INTERNAL") ||
+        msg.includes("fetch failed") ||
+        msg.includes("ECONNRESET") ||
+        msg.includes("ETIMEDOUT") ||
+        msg.includes("ENOTFOUND");
       if (!retryable || attempt === MAX_ATTEMPTS) break;
       const backoff = 2000 * attempt;
       await new Promise((r) => setTimeout(r, backoff));
