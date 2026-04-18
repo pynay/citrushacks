@@ -32,20 +32,24 @@ export function logCall(filename: string, entry: LogEntry): void {
   appendFileSync(join("logs", filename), JSON.stringify(entry) + "\n");
 }
 
-export async function embedBatch(texts: string[]): Promise<Float32Array[]> {
+export async function embedBatch(
+  texts: string[],
+  opts: { taskType?: "RETRIEVAL_DOCUMENT" | "RETRIEVAL_QUERY" } = {},
+): Promise<Float32Array[]> {
+  const taskType = opts.taskType ?? "RETRIEVAL_DOCUMENT";
   const start = Date.now();
   try {
     const res = await ai.models.embedContent({
       model: EMBED_MODEL,
       contents: texts.map((t) => ({ parts: [{ text: t }] })),
-      config: { outputDimensionality: EMBED_DIM },
+      config: { outputDimensionality: EMBED_DIM, taskType },
     });
     const embeddings = (res.embeddings ?? []).map((e) => new Float32Array(e.values ?? []));
     logCall("gemini-embed.jsonl", {
       timestamp: new Date().toISOString(),
       model: EMBED_MODEL,
       kind: "embed",
-      input: { count: texts.length },
+      input: { count: texts.length, taskType },
       output: { count: embeddings.length, dim: embeddings[0]?.length ?? 0 },
       duration_ms: Date.now() - start,
     });
@@ -55,7 +59,7 @@ export async function embedBatch(texts: string[]): Promise<Float32Array[]> {
       timestamp: new Date().toISOString(),
       model: EMBED_MODEL,
       kind: "embed",
-      input: { count: texts.length },
+      input: { count: texts.length, taskType },
       output: null,
       error: String(e),
       duration_ms: Date.now() - start,
