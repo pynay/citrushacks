@@ -181,6 +181,11 @@ describe("AmbiguitySchema", () => {
   it("rejects unknown ambiguity_type", () => {
     expect(AmbiguitySchema.safeParse({ ambiguity_type: "BOGUS", doctor_question: "x" }).success).toBe(false);
   });
+
+  it("rejects whitespace-only doctor_question", () => {
+    expect(AmbiguitySchema.safeParse({ ambiguity_type: "NEEDS_LAB_VALUES", doctor_question: "   " }).success).toBe(false);
+    expect(AmbiguitySchema.safeParse({ ambiguity_type: "NEEDS_LAB_VALUES", doctor_question: "\n\t" }).success).toBe(false);
+  });
 });
 
 describe("buildCriticResponseSchema", () => {

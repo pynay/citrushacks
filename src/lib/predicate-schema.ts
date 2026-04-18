@@ -39,6 +39,8 @@ export const ParsedPredicateSchema = z.object({
   polarity: PolaritySchema,
   structured_form: StructuredFormSchema,
   plain_language: z.string().min(1),
+  // confidence is required in the Gemini wire schema (model always emits it).
+  // The Zod default(1.0) is a safety net for replaying stored/legacy payloads.
   confidence: z.number().min(0).max(1).default(1.0),
 });
 
@@ -107,9 +109,11 @@ export const CriticOutputSchema = z.object({
 export type CriticIssue = z.infer<typeof CriticIssueSchema>;
 export type CriticOutput = z.infer<typeof CriticOutputSchema>;
 
+// The ambiguity router runs ONCE PER PREDICATE (never returns a list).
+// Callers iterate predicates in parallel, invoking the router per item.
 export const AmbiguitySchema = z.object({
   ambiguity_type: z.enum(["NEEDS_LAB_VALUES", "NEEDS_CLINICAL_JUDGMENT", "NEEDS_DEFINITION", "NEEDS_RECENT_IMAGING"]),
-  doctor_question: z.string().min(1),
+  doctor_question: z.string().refine((s) => s.trim().length > 0, "doctor_question must not be whitespace-only"),
 });
 
 export type AmbiguityOutput = z.infer<typeof AmbiguitySchema>;
