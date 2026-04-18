@@ -13,11 +13,31 @@ const PredicateTypeSchema = z.enum([
 
 const PolaritySchema = z.enum(["INCLUSION", "EXCLUSION"]);
 
+// structured_form arrives from Gemini as a string (JSON-serialized) or null.
+// Coerce to object-or-null on the way in so downstream code sees the shape it expects.
+const StructuredFormSchema = z.preprocess(
+  (val) => {
+    if (val === null || val === undefined) return null;
+    if (typeof val === "object") return val;
+    if (typeof val === "string") {
+      const t = val.trim();
+      if (t === "" || t === "null") return null;
+      try {
+        return JSON.parse(t);
+      } catch {
+        return val; // let z.record reject it below
+      }
+    }
+    return val;
+  },
+  z.record(z.unknown()).nullable(),
+);
+
 export const ParsedPredicateSchema = z.object({
   raw_text: z.string().min(1),
   type: PredicateTypeSchema,
   polarity: PolaritySchema,
-  structured_form: z.record(z.unknown()).nullable(),
+  structured_form: StructuredFormSchema,
   plain_language: z.string().min(1),
 });
 
@@ -52,10 +72,14 @@ export function buildGeminiResponseSchema(): unknown {
               ],
             },
             polarity: { type: "string", enum: ["INCLUSION", "EXCLUSION"] },
+            // Gemini's responseSchema subset doesn't reliably support freeform
+            // objects — it interprets `properties: {}` as "no keys allowed".
+            // Emit JSON-as-string and parse on our side; Zod enforces shape.
             structured_form: {
-              type: "object",
+              type: "string",
               nullable: true,
-              properties: {},
+              description:
+                "JSON-serialized structured fields for this predicate, or the string \"null\" / null if too vague to structure. Example: '{\"metric\":\"ANC\",\"operator\":\">=\",\"value\":1500,\"unit\":\"cells/uL\"}'",
             },
             plain_language: { type: "string" },
           },

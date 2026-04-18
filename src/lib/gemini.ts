@@ -64,6 +64,44 @@ export async function embedBatch(texts: string[]): Promise<Float32Array[]> {
   }
 }
 
+async function generateWithRetry(args: {
+  systemInstruction: string;
+  userContent: string;
+  responseSchema: unknown;
+}): Promise<string> {
+  const MAX_ATTEMPTS = 3;
+  let lastErr: unknown;
+  for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {
+    try {
+      const res = await ai.models.generateContent({
+        model: PARSE_MODEL,
+        contents: [{ role: "user", parts: [{ text: args.userContent }] }],
+        config: {
+          systemInstruction: args.systemInstruction,
+          responseMimeType: "application/json",
+          responseSchema: args.responseSchema,
+          temperature: 0.1,
+        },
+      });
+      const text = res.text;
+      if (!text) throw new Error("Empty response from Gemini");
+      return text;
+    } catch (e) {
+      lastErr = e;
+      const msg = String(e);
+      const retryable =
+        msg.includes("\"code\":503") ||
+        msg.includes("UNAVAILABLE") ||
+        msg.includes("\"code\":500") ||
+        msg.includes("INTERNAL");
+      if (!retryable || attempt === MAX_ATTEMPTS) break;
+      const backoff = 2000 * attempt;
+      await new Promise((r) => setTimeout(r, backoff));
+    }
+  }
+  throw lastErr;
+}
+
 export async function parseWithSchema<T>(args: {
   systemInstruction: string;
   userContent: string;
@@ -72,18 +110,7 @@ export async function parseWithSchema<T>(args: {
 }): Promise<T> {
   const start = Date.now();
   try {
-    const res = await ai.models.generateContent({
-      model: PARSE_MODEL,
-      contents: [{ role: "user", parts: [{ text: args.userContent }] }],
-      config: {
-        systemInstruction: args.systemInstruction,
-        responseMimeType: "application/json",
-        responseSchema: args.responseSchema,
-        temperature: 0.1,
-      },
-    });
-    const text = res.text;
-    if (!text) throw new Error("Empty response from Gemini");
+    const text = await generateWithRetry(args);
     const parsed = JSON.parse(text) as T;
     logCall(args.logFile, {
       timestamp: new Date().toISOString(),
